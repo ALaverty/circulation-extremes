@@ -1,3 +1,4 @@
+
 # This script plots all figures for the compound-extremes analysis, main text and supplementary.
 # Temperature follows the convention per figure: detrended for the regime characterization, the climatology row of figure 1,
 # and the supplementary anomaly grid; raw everywhere else. --raw or --detr overrides it throughout.
@@ -77,10 +78,6 @@ def load_field(season, name, var_tag, cluster=None, kind='frequencies'):
             f'{season} <k> ...')
     return xr.open_dataarray(fp)
 
-def load_all(season, var_tag, num_clusters, kind, cluster_range=True):
-    return {c: {n: load_field(season, n, var_tag, c, kind) for n in TYPES}
-            for c in range(num_clusters)}
-
 def load_diff_fields(season, tag):
     fp = f'{NC}/{season}_{tag}_diff_fields.nc'
     if not os.path.exists(fp):
@@ -153,16 +150,6 @@ def wet_mask_from_thresholds(season, land_mask, period=None):
         fp = (f'{BASE}/processed/precipitation_thresholds_gamma_periods/'
               f'precip_wet_threshold_gamma_{season}_{period}.nc')
     return np.isnan(xr.open_dataarray(fp).values) & land_mask
-
-def grid_cell_areas(lats, lons):
-    R = 6371.0
-    dlat = np.abs(lats[1] - lats[0]) * np.pi / 180
-    dlon = np.abs(lons[1] - lons[0]) * np.pi / 180
-    areas = np.zeros((len(lats), len(lons)))
-    for i, lat in enumerate(lats):
-        r = lat * np.pi / 180
-        areas[i, :] = R**2 * dlon * (np.sin(r + dlat / 2) - np.sin(r - dlat / 2))
-    return areas
 
 def mesh(da):
     lon_mesh, lat_mesh = np.meshgrid(da.longitude.values, da.latitude.values)
@@ -350,8 +337,7 @@ MAP_VMAX = {'fixed': dict(wet=1.0, dry=4.0),
 
 EVENTS = {'wet-cold': '2010-02-03', 'wet-warm': '2011-12-05',
           'dry-warm': '1986-02-27', 'dry-cold': '1989-02-07'}
-
-FIG1_WET_VMAX, FIG1_DRY_VMAX = 4.0, 10.0     
+ 
 FREQ_YMAX = {'wet': 2.6, 'dry': 9.0}          
 EXT_YMAX = {'wet': 2.6, 'dry': 9.0}           
 ROLLING = 10
@@ -403,7 +389,7 @@ def series_panel(ax, years, vals, color, ylabel, ymax, step, label,
             bbox=dict(boxstyle='round,pad=0.4', facecolor='white', alpha=0.9,
                       edgecolor='none'))
 
-    #ax.set_title(f'{label})', fontsize=15, fontweight='bold', loc='left')
+    ax.set_title(f'{label})', fontsize=15, fontweight='bold', loc='left')
     panel_label(ax, f'{label})', boxed=False, fontsize=15)
     if ylabel:
         ax.set_ylabel(ylabel, fontsize=13, fontweight='bold')
@@ -480,16 +466,11 @@ def figure1(season, k, var_tag):
                      fontsize=15, fontweight='bold', loc='left')
 
     # row 2: 1991-2020 climatological frequency
-    #wet_cmap, wet_norm, wet_b = freq_cmap(FIG1_WET_VMAX, wet=True)
-    #dry_cmap, dry_norm, dry_b = freq_cmap(FIG1_DRY_VMAX, wet=False)
-    #cs_wet = cs_dry = None
     cmap, norm, bounds = freq_cmap(FIG1_VMAX, wet=False)
     cs_clim = None
     for j, name in enumerate(TYPES):
         ax = axes[1, j]
         is_wet = name in WET_TYPES
-        #cmap, norm, bounds = ((wet_cmap, wet_norm, wet_b) if is_wet
-        #                      else (dry_cmap, dry_norm, dry_b))
         setup_map(ax, labels=True, left=(j == 0), bottom=(j == 0))
         data = load_field(season, name, clim_tag, kind='reference_frequencies')
         if is_wet:
@@ -499,15 +480,14 @@ def figure1(season, k, var_tag):
         cs = ax.contourf(lon_plot, lat_mesh, data, levels=bounds, cmap=cmap,
                          norm=norm, extend='max',
                          transform=ccrs.PlateCarree(), zorder=2)
-        #if is_wet:
-        #    cs_wet = cs
-        #else:
-        #    cs_dry = cs
         cs_clim = cs
         panel_label(ax, f'{LETTERS[4 + j]})', fontsize=15)
-        #ax.set_title(f'{LETTERS[4 + j]})', fontsize=13, fontweight='bold',
-        #             loc='left')
 
+    for row, text in ((0, 'Examples'), (1, 'Climatological Frequency')):
+        axes[row, 0].text(-0.22, 0.5, text, transform=axes[row, 0].transAxes,
+                         fontsize=15, fontweight='bold', rotation=90,
+                         va='center', ha='center')
+        
     # rows 3 and 4: full-record series
     for j, name in enumerate(TYPES):
         sub = ser[ser['type'] == name].sort_values('year')
@@ -530,12 +510,6 @@ def figure1(season, k, var_tag):
     cb.set_ticklabels(tick_labels(bounds))
     cb.set_label('Frequency (% of days)  |  Gray = masked', fontsize=14)
     cb.ax.tick_params(labelsize=12) 
-    #cb = fig.colorbar(cs_dry, cax=fig.add_subplot(g_cb[1]),
-    #                  orientation='horizontal', extend='max')
-    #cb.set_ticks(dry_b)
-    #cb.set_ticklabels(tick_labels(dry_b))
-    #cb.set_label('Frequency (% of days)', fontsize=11)
-
     fig.suptitle(f'{season.title()}: Widespread Compound Events | 1991-2020 Climatology | Frequency | Extent',
                  fontsize=15, fontweight='bold', y=0.985)
     save_fig(fig, f'{FIGURES}/{season}_fig1_events_climatology_series')
@@ -620,8 +594,6 @@ def figure2(season, k, var_tag):
         ax = axes[3, c]
         setup_map(ax, labels=False, white_bg=False)
         ax.add_feature(cfeature.LAND, facecolor='#f5f5f0', zorder=0)
-        # dominant type: most frequent within this regime
-        # (cluster-c event days / all cluster-c days, 1940-2024)
         freq = np.stack([
             load_field(season, n, var_tag, c, 'frequencies').values
             for n in TYPES])
@@ -996,7 +968,6 @@ def figure4(season, k, var_tag):
 
 
 # supplementary figures
-
 ALL_SEASONS = ['winter', 'spring', 'summer', 'fall']         
 MIN_YEARS_FOR_TREND = 10
 ROLLING_REGIME = 10
@@ -1053,40 +1024,6 @@ def _regime_duration(season, k):
                    if len(sub) else np.nan,
                    sparsity=float(np.median(per_year.values)),
                    unit='streaks/yr', n_obs=int(len(sub)))
-        rec.update(_theil_sen_mk(years.astype(float), series.values))
-        out[c] = rec
-    return years, out
-
-def _regime_self_transition(season, k):
-    df = load_clusters(season).sort_values('date').reset_index(drop=True)
-    df['season_year'] = _season_year(df['date'].dt, season)
-    df = df[df['season_year'].isin(
-      _complete_season_years(season))].reset_index(drop=True)
-
-    nxt_c, nxt_d = df['cluster'].shift(-1), df['date'].shift(-1)
-    nxt_y = df['season_year'].shift(-1)
-    df['valid'] = ((nxt_d - df['date']).dt.days == 1) & (nxt_y == df['season_year'])
-    df['stays'] = df['valid'] & (nxt_c == df['cluster'])
-
-    years = np.arange(int(df['season_year'].min()), int(df['season_year'].max()) + 1)
-    to_days = lambda p: 1.0 / (1.0 - np.clip(p, 0.0, 0.95))
-
-    out = {}
-    for c in range(k):
-        sub = df[df['cluster'] == c]
-        den = sub.groupby('season_year')['valid'].sum().reindex(years, fill_value=0)
-        num = sub.groupby('season_year')['stays'].sum().reindex(years, fill_value=0)
-        p_ann = np.full(len(years), np.nan)
-        ok = den.values >= MIN_DAYS_PER_YEAR
-        p_ann[ok] = num.values[ok] / den.values[ok]
-        series = pd.Series(to_days(p_ann), index=years)
-        series[~np.isfinite(p_ann)] = np.nan
-        total = int(den.values.sum())
-        pooled_p = num.values.sum() / total if total else np.nan
-        rec = dict(series=series, pooled_p=float(pooled_p),
-                   pooled=float(to_days(pooled_p)),
-                   sparsity=float(np.median(den.values)),
-                   unit='regime-days/yr', n_obs=total)
         rec.update(_theil_sen_mk(years.astype(float), series.values))
         out[c] = rec
     return years, out
@@ -1491,54 +1428,6 @@ def supp_trends(season, k, var_tag):
     if len(fb):
         print(f'  WARNING: uncorrected Kendall fallback used for {len(fb)} panel(s)')
 
-def supp_climrow(season, k, var_tag):
-    land, _ = land_mask_for(load_field(season, TYPES[0], var_tag))
-    wet_masked = wet_mask_from_thresholds(season, land)
-    wet_cmap, wet_norm, wet_b = freq_cmap(FIG1_WET_VMAX, wet=True)
-    dry_cmap, dry_norm, dry_b = freq_cmap(FIG1_DRY_VMAX, wet=False)
-
-    fig, axes = plt.subplots(1, 4, figsize=(18, 5.6),
-                             subplot_kw={'projection': ccrs.PlateCarree()})
-    cs_wet = cs_dry = None
-    for j, name in enumerate(TYPES):
-        ax = axes[j]
-        is_wet = name in WET_TYPES
-        cmap, norm, bounds = ((wet_cmap, wet_norm, wet_b) if is_wet
-                              else (dry_cmap, dry_norm, dry_b))
-        setup_map(ax, labels=True, left=(j == 0), bottom=(j == 0))
-        data = load_field(season, name, var_tag, kind='frequencies')
-        lon_plot, lat_mesh = mesh(data)
-        if is_wet:
-            mark_masked(ax, lon_plot, lat_mesh, wet_masked, size=3)
-            data = data.where(~xr.DataArray(wet_masked, coords=data.coords,
-                                            dims=data.dims))
-        cs = ax.contourf(lon_plot, lat_mesh, data, levels=bounds, cmap=cmap,
-                         norm=norm, extend='max',
-                         transform=ccrs.PlateCarree(), zorder=2)
-        if is_wet:
-            cs_wet = cs
-        else:
-            cs_dry = cs
-        ax.text(0.0, 1.02, f'{LETTERS[j]})', transform=ax.transAxes,
-                fontsize=14, fontweight='bold', va='bottom', ha='left')
-
-    fig.subplots_adjust(left=0.04, right=0.99, top=0.88, bottom=0.20,
-                        wspace=0.06)
-    for cs, x, bounds, label in ((cs_wet, 0.05, wet_b,
-                                  'Frequency (% of days)  |  Gray = masked'),
-                                 (cs_dry, 0.555, dry_b,
-                                  'Frequency (% of days)')):
-        cax = fig.add_axes([x, 0.13, 0.44, 0.035])
-        cb = fig.colorbar(cs, cax=cax, orientation='horizontal', extend='max')
-        cb.set_ticks(bounds)
-        cb.set_ticklabels(tick_labels(bounds))
-        cb.set_label(label, fontsize=14)
-        cb.ax.tick_params(labelsize=12)
-
-    fig.suptitle('Climatological Frequency | 1940\u20132024', fontsize=16,
-                 fontweight='bold', y=0.96)
-    save_fig(fig, f'{FIGURES}/{season}_figS_climatology_row_full')
-
 REGISTRY = {
     '1': figure1, '2': figure2, '3': figure3, '4': figure4,
     'persistence': supp_persistence,
@@ -1546,12 +1435,10 @@ REGISTRY = {
     'diff_grid': supp_diff_grid,
     'change_ownclim': supp_change_ownclim,
     'trends': supp_trends,
-    'climrow': supp_climrow,
 }
 GROUPS = {
     'main': ['1', '2', '3', '4'],
-    'supp': ['persistence', 'anomaly_grid', 'diff_grid', 'change_ownclim', 'trends',
-             'climrow'],
+    'supp': ['persistence', 'anomaly_grid', 'diff_grid', 'change_ownclim', 'trends'],
 }
 GROUPS['all'] = GROUPS['main'] + GROUPS['supp']
 
