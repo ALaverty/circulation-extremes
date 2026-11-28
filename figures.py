@@ -1,4 +1,3 @@
-
 # This script plots all figures for the compound-extremes analysis, main text and supplementary.
 # Temperature follows the convention per figure: detrended for the regime characterization, the climatology row of figure 1,
 # and the supplementary anomaly grid; raw everywhere else. --raw or --detr overrides it throughout.
